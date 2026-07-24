@@ -1,0 +1,7 @@
+pipecat-ai[google,deepgram,elevenlabs,local,silero]
+pygame
+python-dotenv
+yt-dlp
+spidev
+Pillow
+gpiod

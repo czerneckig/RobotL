@@ -1,7 +1,7 @@
 import math
 import struct
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.frames.frames import AudioRawFrame
+from pipecat.frames.frames import OutputAudioRawFrame
 
 class VirtualLipSyncProcessor(FrameProcessor):
     def __init__(self, virtual_mouth_instance):
@@ -10,7 +10,12 @@ class VirtualLipSyncProcessor(FrameProcessor):
         self.max_volume = 3000
 
     async def process_frame(self, frame, direction):
-        if isinstance(frame, AudioRawFrame) and direction == FrameDirection.DOWNSTREAM:
+        # WAŻNE: Wywołanie super() obsługuje StartFrame, CancelFrame itp.
+        # Bez tego pipecat 1.6+ blokuje push_frame() bo _check_started() zwraca False.
+        await super().process_frame(frame, direction)
+
+        # Reaguj tylko na OutputAudioRawFrame (TTS/Gemini audio) — nie na InputAudioRawFrame (mikrofon)
+        if isinstance(frame, OutputAudioRawFrame) and direction == FrameDirection.DOWNSTREAM:
             try:
                 audio_bytes = frame.audio
                 count = len(audio_bytes) // 2

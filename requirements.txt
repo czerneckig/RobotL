@@ -1,4 +1,4 @@
-pipecat-ai[google,deepgram,elevenlabs,local,silero]
+pipecat-ai[google,local,silero]
 pygame
 python-dotenv
 yt-dlp

@@ -25,6 +25,8 @@ class MediaPlayer:
             "cat": "https://upload.wikimedia.org/wikipedia/commons/4/4d/Cat_November_2010-1a.jpg",
             "blue_color": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Solid_blue.png",
             "sun": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Sun_symbol.svg",
+            "fireman": "https://www.istockphoto.com/photos/fireman-on-white",
+            "firefighter": "https://www.istockphoto.com/photos/fireman-on-white",
             "default_image": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Placeholder_view_vector.svg"
         }
 
@@ -39,6 +41,10 @@ class MediaPlayer:
                     self.current_process.kill()
                     self.current_process.wait()
             self.current_process = None
+
+    def stop(self):
+        """Zatrzymaj odtwarzanie filmu/zdjęcia i przywróć widoczność ust."""
+        self._stop_current()
 
 
     def play_video(self, topic):

@@ -2,12 +2,13 @@ import pygame
 import threading
 
 class VirtualMouth(threading.Thread):
-    def __init__(self):
+    def __init__(self, on_ctrl_x=None):
         super().__init__()
         self.daemon = True
         self.running = True
         self._lock = threading.Lock()
-        self._mouth_openness = 0.0 # Wartość 0.0 - 1.0 z ElevenLabs
+        self._mouth_openness = 0.0 # Wartość 0.0 - 1.0 wyliczana z głośności ramki audio Gemini
+        self.on_ctrl_x = on_ctrl_x
 
     @property
     def mouth_openness(self):
@@ -39,6 +40,14 @@ class VirtualMouth(threading.Thread):
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.running = False
+                    if self.on_ctrl_x:
+                        self.on_ctrl_x()
+                elif event.type == pygame.KEYDOWN:
+                    is_ctrl = bool(event.mod & (pygame.KMOD_CTRL | pygame.KMOD_LCTRL | pygame.KMOD_RCTRL))
+                    if (event.key == pygame.K_x and is_ctrl) or (event.key == pygame.K_c and is_ctrl) or event.key == pygame.K_ESCAPE:
+                        self.running = False
+                        if self.on_ctrl_x:
+                            self.on_ctrl_x()
 
             screen.fill(BG_COLOR)
 

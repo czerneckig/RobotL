@@ -13,6 +13,7 @@ from pipecat.frames.frames import LLMMessagesAppendFrame, LLMMessagesUpdateFrame
 from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService, GeminiModalities
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
 from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
 from pipecat.frames.frames import LLMContextFrame
 
 from pipecat.processors.frame_processor import FrameProcessor
@@ -49,17 +50,69 @@ def get_respeaker_indices():
         import pyaudio
         p = pyaudio.PyAudio()
         in_idx, out_idx = None, None
+
+        # 1. Szukamy urządzeń ALSA/PulseAudio wygenerowanych przez PipeWire/PulseAudio dla ReSpeaker
         for i in range(p.get_device_count()):
             try:
                 info = p.get_device_info_by_index(i)
                 name = info.get("name", "")
-                if "ReSpeaker" in name or "respeaker" in name.lower():
-                    if info.get("maxInputChannels", 0) > 0 and in_idx is None:
+                if "respeaker" in name.lower() or "seeed" in name.lower():
+                    if "alsa_input" in name and info.get("maxInputChannels", 0) > 0 and in_idx is None:
                         in_idx = i
-                    if info.get("maxOutputChannels", 0) > 0 and out_idx is None:
+                    elif "alsa_output" in name and info.get("maxOutputChannels", 0) > 0 and out_idx is None:
                         out_idx = i
             except Exception:
                 pass
+
+        # 2. Szukamy urządzeń bez "hw:" (unikanie bezpośredniego blokowania ALSA przez hw:1,0)
+        if in_idx is None or out_idx is None:
+            for i in range(p.get_device_count()):
+                try:
+                    info = p.get_device_info_by_index(i)
+                    name = info.get("name", "")
+                    if ("respeaker" in name.lower() or "seeed" in name.lower()) and not name.startswith("hw:") and "hw:" not in name:
+                        if info.get("maxInputChannels", 0) > 0 and in_idx is None:
+                            in_idx = i
+                        if info.get("maxOutputChannels", 0) > 0 and out_idx is None:
+                            out_idx = i
+                except Exception:
+                    pass
+
+        # 3. Fallback na dowolne urządzenie ReSpeaker
+        if in_idx is None or out_idx is None:
+            for i in range(p.get_device_count()):
+                try:
+                    info = p.get_device_info_by_index(i)
+                    name = info.get("name", "")
+                    if "respeaker" in name.lower() or "seeed" in name.lower():
+                        if info.get("maxInputChannels", 0) > 0 and in_idx is None:
+                            in_idx = i
+                        if info.get("maxOutputChannels", 0) > 0 and out_idx is None:
+                            out_idx = i
+                except Exception:
+                    pass
+
+        # 4. Fallback na pulse / default
+        if in_idx is None:
+            for i in range(p.get_device_count()):
+                try:
+                    info = p.get_device_info_by_index(i)
+                    if info.get("name") in ("pulse", "default") and info.get("maxInputChannels", 0) > 0:
+                        in_idx = i
+                        break
+                except Exception:
+                    pass
+
+        if out_idx is None:
+            for i in range(p.get_device_count()):
+                try:
+                    info = p.get_device_info_by_index(i)
+                    if info.get("name") in ("pulse", "default") and info.get("maxOutputChannels", 0) > 0:
+                        out_idx = i
+                        break
+                except Exception:
+                    pass
+
         p.terminate()
         return in_idx, out_idx
     except Exception as e:
@@ -116,15 +169,21 @@ async def main():
         llm.register_function("hide_media", create_hide_media_handler(media_player))
         llm.register_function("system_control", create_system_control_handler())
 
-        # 5. Synchronizacja i automatyczne usuwanie multimediów przy mowie użytkownika
+        # 5. Kontekst konwersacji i agregatory
+        context = LLMContext()
+        user_aggregator, assistant_aggregator = LLMContextAggregatorPair(context)
+
+        # 6. Synchronizacja i automatyczne usuwanie multimediów przy mowie użytkownika
         lip_sync = VirtualLipSyncProcessor(virtual_mouth_instance=virtual_mouth)
         media_cleanup = MediaCleanupProcessor(media_player_instance=media_player, virtual_mouth_instance=virtual_mouth)
 
-        # 6. Połączenie Rurociągu (Pipeline)
+        # 7. Połączenie Rurociągu (Pipeline)
         pipeline = Pipeline([
             transport.input(),
             media_cleanup,
+            user_aggregator,
             llm,
+            assistant_aggregator,
             lip_sync,
             transport.output()
         ])

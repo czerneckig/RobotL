@@ -14,8 +14,7 @@ class VirtualMouth(threading.Thread):
         self.running = False
 
     def run(self):
-        if "DISPLAY" not in os.environ:
-            os.environ["DISPLAY"] = ":0"
+        # SDL_VIDEODRIVER jest ustawiony w main.py (kmsdrm lub x11)
             
         try:
             pygame.display.init()

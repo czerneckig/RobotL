@@ -3,7 +3,13 @@ import os
 import subprocess
 import sys
 
-os.environ.setdefault("DISPLAY", ":0")
+
+# Automatyczne wykrywanie środowiska graficznego (X11 vs framebuffer)
+if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+    # Ubuntu Server / brak X11 — Pygame musi używać KMSDRM (framebuffer DRM)
+    os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")
+else:
+    os.environ.setdefault("DISPLAY", ":0")
 import config
 
 from pipecat.pipeline.pipeline import Pipeline
@@ -209,12 +215,15 @@ async def main():
                 print("[System] Sesja połączona, wysyłanie przedstawienia robota...", flush=True)
                 try:
                     await task.queue_frames([
-                        LLMMessagesAppendFrame(messages=[
-                            {
-                                "role": "user",
-                                "content": "Przedstaw się użytkownikowi po polsku i po angielsku. Powiedz wyraźnie, że nazywasz się Robotek i jesteś nauczycielem języka angielskiego."
-                            }
-                        ])
+                        LLMMessagesAppendFrame(
+                            messages=[
+                                {
+                                    "role": "user",
+                                    "content": "Przedstaw się użytkownikowi po polsku i po angielsku. Powiedz wyraźnie, że nazywasz się Robotek i jesteś nauczycielem języka angielskiego."
+                                }
+                            ],
+                            run_llm=True
+                        )
                     ])
                 except Exception as e:
                     print(f"[System] Błąd wysyłania przedstawienia robota: {e}", flush=True)

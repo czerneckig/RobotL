@@ -139,13 +139,13 @@ async def main():
         in_idx, out_idx = get_respeaker_indices()
         print(f"[System] Urządzenia audio ReSpeaker Lite: Wejście (mikrofon) index={in_idx}, Wyjście (głośnik) index={out_idx}")
 
-        # 4. Usługi Pipecat AI - Urządzenie audio ReSpeaker Lite (16kHz sample rate)
+        # 4. Usługi Pipecat AI - Urządzenie audio ReSpeaker Lite
+        # WAŻNE: Nie wymuszamy sample rate — pipecat automatycznie negocjuje
+        # z Gemini Live (24kHz). Wymuszenie 16kHz powoduje brak dźwięku!
         transport = LocalAudioTransport(
             params=LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
-                audio_out_sample_rate=16000,
-                audio_in_sample_rate=16000,
                 input_device_index=in_idx,
                 output_device_index=out_idx,
             )
@@ -153,13 +153,12 @@ async def main():
         
         # Gemini Live w trybie AUDIO (model gemini-2.5-flash-native-audio-preview-12-2025):
         # bezpośrednia dwukierunkowa synteza audio (STT -> LLM -> TTS)
+        # WAŻNE: Używamy bezpośrednich parametrów (nie Settings()) — pipecat 1.7
+        # sam tworzy Settings z domyślnym modelem audio i trybem AUDIO.
         llm = GeminiLiveLLMService(
             api_key=config.GEMINI_API_KEY,
-            settings=GeminiLiveLLMService.Settings(
-                model="gemini-2.5-flash-native-audio-preview-12-2025",
-                voice=config.VOICE_ID,
-                system_instruction=SYSTEM_PROMPT[0]["content"],
-            ),
+            voice_id=config.VOICE_ID,
+            system_instruction=SYSTEM_PROMPT[0]["content"],
             tools=TOOLS,
         )
         
@@ -188,7 +187,9 @@ async def main():
             transport.output()
         ])
 
-        task = PipelineTask(pipeline, idle_timeout_secs=0)
+        # WAŻNE: idle_timeout_secs=None wyłącza timeout — robot czeka w nieskończoność.
+        # Wartość 0 powodowała natychmiastowe zamknięcie pipeline'u!
+        task = PipelineTask(pipeline, idle_timeout_secs=None)
 
         # 7. Po starcie pipeline'u — przedstawienie się robota
         @task.event_handler("on_pipeline_started")

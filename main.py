@@ -30,6 +30,45 @@ from pipecat.frames.frames import (
     VADUserStartedSpeakingFrame
 )
 
+
+class ReconnectAwareLLM(GeminiLiveLLMService):
+    """Subklasa GeminiLiveLLMService wykrywająca reconnekty.
+    
+    Po ponownym połączeniu z Gemini Live wysyła prompt, który sprawia,
+    że robot przeprasza użytkownika za chwilowe zerwanie połączenia.
+    """
+
+    def __init__(self, *args, on_reconnect_callback=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._initial_connection_done = False
+        self._on_reconnect_callback = on_reconnect_callback
+
+    async def _handle_session_ready(self, session):
+        """Nadpisanie — po reconnekcie wyślij prompt przepraszający."""
+        await super()._handle_session_ready(session)
+
+        if not self._initial_connection_done:
+            # Pierwsze połączenie — zapamiętaj i nie reaguj
+            self._initial_connection_done = True
+        else:
+            # Reconnekt — zaplanuj powiadomienie z opóźnieniem, żeby sesja się ustabilizowała
+            # WAŻNE: Nie wywołujemy callbacku synchronicznie, bo sesja nie jest jeszcze
+            # w pełni gotowa i wysłanie promptu mogłoby spowodować kolejny 1011.
+            print("[System] Wykryto reconnekt sesji Gemini Live — czekam na stabilizację...", flush=True)
+            if self._on_reconnect_callback:
+                asyncio.get_event_loop().create_task(self._delayed_reconnect_notify())
+
+    async def _delayed_reconnect_notify(self):
+        """Poczekaj na stabilizację sesji, potem wyślij powiadomienie."""
+        await asyncio.sleep(3.0)  # Daj Gemini czas na ustabilizowanie sesji
+        # Sprawdź czy sesja nadal jest aktywna (nie zerwała się ponownie)
+        if getattr(self, "_session", None) and self._on_reconnect_callback:
+            print("[System] Sesja ustabilizowana — wysyłanie powiadomienia o reconnekcie...", flush=True)
+            try:
+                await self._on_reconnect_callback()
+            except Exception as e:
+                print(f"[System] Błąd wysyłania powiadomienia o reconnekcie: {e}", flush=True)
+
 from ai.prompts import SYSTEM_PROMPT
 from ai.tools import TOOLS
 from media.media_player import MediaPlayer
@@ -38,6 +77,13 @@ from media.eyes_controller import EyesController
 from processors.virtual_lip_sync import VirtualLipSyncProcessor
 
 class MediaCleanupProcessor(FrameProcessor):
+    """Zatrzymuje multimedia, gdy użytkownik zaczyna mówić.
+    
+    WAŻNE: Reagujemy TYLKO na TranscriptionFrame z niepustą treścią,
+    ignorując InterruptionFrame — bo Gemini VAD generuje przerwania
+    również na echo/szum, co natychmiast ubijało dopiero co wyświetlone
+    obrazki i filmy zanim użytkownik zdążył je zobaczyć.
+    """
     def __init__(self, media_player_instance, virtual_mouth_instance=None):
         super().__init__()
         self.media_player = media_player_instance
@@ -45,10 +91,15 @@ class MediaCleanupProcessor(FrameProcessor):
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
-        if isinstance(frame, (TranscriptionFrame, InterruptionFrame, UserStartedSpeakingFrame, VADUserStartedSpeakingFrame)):
-            self.media_player.stop()
-            if self.virtual_mouth:
-                self.virtual_mouth.mouth_openness = 0.0
+        # Zatrzymaj media TYLKO gdy użytkownik rzeczywiście coś powiedział
+        # (nie na InterruptionFrame, który jest wyzwalany przez VAD na echo/szum)
+        if isinstance(frame, TranscriptionFrame):
+            text = getattr(frame, 'text', '').strip().strip('.')
+            if text:  # Ignoruj puste transkrypcje i same kropki (szum)
+                print(f"[MediaCleanup] Użytkownik mówi: '{text}' — zatrzymuję media", flush=True)
+                self.media_player.stop()
+                if self.virtual_mouth:
+                    self.virtual_mouth.mouth_openness = 0.0
         await self.push_frame(frame, direction)
 
 def get_respeaker_indices():
@@ -161,11 +212,35 @@ async def main():
         # bezpośrednia dwukierunkowa synteza audio (STT -> LLM -> TTS)
         # WAŻNE: Używamy bezpośrednich parametrów (nie Settings()) — pipecat 1.7
         # sam tworzy Settings z domyślnym modelem audio i trybem AUDIO.
-        llm = GeminiLiveLLMService(
+        # ReconnectAwareLLM rozszerza GeminiLiveLLMService o wykrywanie reconnektów
+        # i komunikowanie tego użytkownikowi głosowo.
+
+        # Callback wywoływany po reconnekcie — robot poinformuje użytkownika głosowo
+        async def on_reconnect():
+            """Po reconnekcie wyślij prompt, żeby robot przeprosił za przerwę."""
+            # task jest zdefiniowany poniżej, ale callback jest wywoływany dopiero w trakcie
+            # działania pipeline'u, kiedy task już istnieje
+            try:
+                await task.queue_frames([
+                    LLMMessagesAppendFrame(
+                        messages=[
+                            {
+                                "role": "user",
+                                "content": "Przeproś użytkownika krótko po polsku i po angielsku — powiedz, że miałeś chwilowy problem z połączeniem, ale już jesteś z powrotem i słuchasz. Bądź wesoły i uspokajający."
+                            }
+                        ],
+                        run_llm=True
+                    )
+                ])
+            except Exception as e:
+                print(f"[System] Błąd wysyłania powiadomienia o reconnekcie: {e}", flush=True)
+
+        llm = ReconnectAwareLLM(
             api_key=config.GEMINI_API_KEY,
             voice_id=config.VOICE_ID,
             system_instruction=SYSTEM_PROMPT[0]["content"],
             tools=TOOLS,
+            on_reconnect_callback=on_reconnect,
         )
         
         # Rejestracja narzędzi (wideo, obraz, schowaj media, zasilanie)
@@ -212,7 +287,11 @@ async def main():
                 await asyncio.sleep(0.1)
 
             if getattr(llm, "_session", None):
-                print("[System] Sesja połączona, wysyłanie przedstawienia robota...", flush=True)
+                # Dodatkowe opóźnienie — daj sesji Gemini Live czas na stabilizację,
+                # żeby uniknąć błędu 1011 przy natychmiastowym wysyłaniu promptu.
+                print("[System] Sesja wykryta, czekam na stabilizację (3s)...", flush=True)
+                await asyncio.sleep(3.0)
+                print("[System] Sesja ustabilizowana, wysyłanie przedstawienia robota...", flush=True)
                 try:
                     await task.queue_frames([
                         LLMMessagesAppendFrame(

@@ -2,12 +2,14 @@ import asyncio
 import os
 import subprocess
 import sys
+
+os.environ.setdefault("DISPLAY", ":0")
 import config
 
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineTask
-from pipecat.frames.frames import LLMMessagesUpdateFrame
+from pipecat.frames.frames import LLMMessagesAppendFrame, LLMMessagesUpdateFrame
 from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService, GeminiModalities
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -29,15 +31,40 @@ from media.eyes_controller import EyesController
 from processors.virtual_lip_sync import VirtualLipSyncProcessor
 
 class MediaCleanupProcessor(FrameProcessor):
-    def __init__(self, media_player_instance):
+    def __init__(self, media_player_instance, virtual_mouth_instance=None):
         super().__init__()
         self.media_player = media_player_instance
+        self.virtual_mouth = virtual_mouth_instance
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
         if isinstance(frame, (TranscriptionFrame, InterruptionFrame, UserStartedSpeakingFrame, VADUserStartedSpeakingFrame)):
             self.media_player.stop()
+            if self.virtual_mouth:
+                self.virtual_mouth.mouth_openness = 0.0
         await self.push_frame(frame, direction)
+
+def get_respeaker_indices():
+    try:
+        import pyaudio
+        p = pyaudio.PyAudio()
+        in_idx, out_idx = None, None
+        for i in range(p.get_device_count()):
+            try:
+                info = p.get_device_info_by_index(i)
+                name = info.get("name", "")
+                if "ReSpeaker" in name or "respeaker" in name.lower():
+                    if info.get("maxInputChannels", 0) > 0 and in_idx is None:
+                        in_idx = i
+                    if info.get("maxOutputChannels", 0) > 0 and out_idx is None:
+                        out_idx = i
+            except Exception:
+                pass
+        p.terminate()
+        return in_idx, out_idx
+    except Exception as e:
+        print(f"[System] Błąd szukania ReSpeaker: {e}")
+        return None, None
 
 async def main():
     # Walidacja kluczy API przy starcie
@@ -55,22 +82,33 @@ async def main():
     media_player = MediaPlayer()
 
     try:
-        # 4. Usługi Pipecat AI
+        # Wykrywanie urządzeń ReSpeaker Lite
+        in_idx, out_idx = get_respeaker_indices()
+        print(f"[System] Urządzenia audio ReSpeaker Lite: Wejście (mikrofon) index={in_idx}, Wyjście (głośnik) index={out_idx}")
+
+        # 4. Usługi Pipecat AI - Urządzenie audio ReSpeaker Lite (16kHz sample rate)
         transport = LocalAudioTransport(
             params=LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
+                audio_out_sample_rate=16000,
+                audio_in_sample_rate=16000,
+                input_device_index=in_idx,
+                output_device_index=out_idx,
             )
         )
         
-        # Gemini Live w trybie AUDIO: obsługuje audio wejściowe (STT), LLM i syntezę audio (TTS)
+        # Gemini Live w trybie AUDIO (model gemini-2.5-flash-native-audio-preview-12-2025):
+        # bezpośrednia dwukierunkowa synteza audio (STT -> LLM -> TTS)
         llm = GeminiLiveLLMService(
             api_key=config.GEMINI_API_KEY,
-            voice_id=config.VOICE_ID,
-            system_instruction=SYSTEM_PROMPT[0]["content"],
+            settings=GeminiLiveLLMService.Settings(
+                model="gemini-2.5-flash-native-audio-preview-12-2025",
+                voice=config.VOICE_ID,
+                system_instruction=SYSTEM_PROMPT[0]["content"],
+            ),
             tools=TOOLS,
         )
-        llm.set_model_modalities(GeminiModalities.AUDIO)
         
         # Rejestracja narzędzi (wideo, obraz, schowaj media, zasilanie)
         llm.register_function("play_video", create_video_handler(media_player))
@@ -80,11 +118,9 @@ async def main():
 
         # 5. Synchronizacja i automatyczne usuwanie multimediów przy mowie użytkownika
         lip_sync = VirtualLipSyncProcessor(virtual_mouth_instance=virtual_mouth)
-        media_cleanup = MediaCleanupProcessor(media_player_instance=media_player)
+        media_cleanup = MediaCleanupProcessor(media_player_instance=media_player, virtual_mouth_instance=virtual_mouth)
 
         # 6. Połączenie Rurociągu (Pipeline)
-        # Gemini Live odbiera audio z transportu i bezpośrednio generuje audio,
-        # które idzie do lip-sync oraz transportu wyjściowego
         pipeline = Pipeline([
             transport.input(),
             media_cleanup,
@@ -93,32 +129,60 @@ async def main():
             transport.output()
         ])
 
-        task = PipelineTask(pipeline)
+        task = PipelineTask(pipeline, idle_timeout_secs=0)
 
-        # 7. Po starcie pipeline'u — wyślij kontekst powodujący przedstawienie się robota
-        # WAŻNE: Musi być w event_handler, bo queue_frames przed runner.run()
-        # trafia w próżnię — pipeline jeszcze nie przetwarza frame'ów.
+        # 7. Po starcie pipeline'u — przedstawienie się robota
         @task.event_handler("on_pipeline_started")
         async def on_pipeline_started(worker, frame):
-            print("Robot jest włączony i gotowy do nauki angielskiego! (Naciśnij Ctrl+X, aby zakończyć)")
-            context = LLMContext([
-                {"role": "user", "content": "Please introduce yourself to the user. State clearly that your name is Robotek."}
-            ])
-            await task.queue_frames([LLMContextFrame(context=context)])
+            print("\n" + "="*60)
+            print("  Robotek jest włączony i gotowy do rozmowy!")
+            print("  Naciśnij [Ctrl+X] lub [x] lub [Ctrl+C], aby wyłączyć robota.")
+            print("="*60 + "\n", flush=True)
+
+            # Poczekaj na nawiązanie połączenia z usługą Gemini Live (maks. 15 s)
+            for _ in range(150):
+                if getattr(llm, "_session", None):
+                    break
+                await asyncio.sleep(0.1)
+
+            if getattr(llm, "_session", None):
+                print("[System] Sesja połączona, wysyłanie przedstawienia robota...", flush=True)
+                try:
+                    await task.queue_frames([
+                        LLMMessagesAppendFrame(messages=[
+                            {
+                                "role": "user",
+                                "content": "Przedstaw się użytkownikowi po polsku i po angielsku. Powiedz wyraźnie, że nazywasz się Robotek i jesteś nauczycielem języka angielskiego."
+                            }
+                        ])
+                    ])
+                except Exception as e:
+                    print(f"[System] Błąd wysyłania przedstawienia robota: {e}", flush=True)
+            else:
+                print("[System] Ostrzeżenie: Sesja Gemini Live nie zgłosiła gotowości w ciągu 15 sekund.", flush=True)
 
         runner = PipelineRunner()
 
         loop = asyncio.get_running_loop()
         triggered = False
+        shutdown_requested = False
 
         def handle_ctrl_x():
-            """Obsługa Ctrl+X — anuluj runner (i cały pipeline)."""
-            nonlocal triggered
+            """Obsługa Ctrl+X — wyłączenie aplikacji i opcjonalne zamknięcie robota."""
+            nonlocal triggered, shutdown_requested
             if triggered:
                 return
             triggered = True
-            print("\n[System] Naciśnięto Ctrl+X — wyłączanie aplikacji...")
+            print("\n[System] Naciśnięto klawisz wyłączenia (Ctrl+X / x) — zamykanie robota...", flush=True)
             asyncio.run_coroutine_threadsafe(runner.cancel(reason="Ctrl+X"), loop)
+
+        # Signal handlers (SIGINT / SIGTERM)
+        import signal
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, handle_ctrl_x)
+            except NotImplementedError:
+                pass
 
         virtual_mouth.on_ctrl_x = lambda: loop.call_soon_threadsafe(handle_ctrl_x)
         cleanup_ctrl_x = setup_ctrl_x_listener(handle_ctrl_x)
@@ -128,7 +192,7 @@ async def main():
             if cleanup_ctrl_x:
                 cleanup_ctrl_x()
     finally:
-        # Bezpieczne zatrzymanie wątków i procesów
+        # Bezpieczne zatrzymanie wątków i procesów (wyłączenie ekranów/podświetlenia)
         print("[System] Zamykanie zasobów robota...")
         if hasattr(eyes, 'stop'):
             eyes.stop()
@@ -136,6 +200,9 @@ async def main():
             virtual_mouth.stop()
         if hasattr(media_player, '_stop_current'):
             media_player._stop_current()
+        if shutdown_requested:
+            print("[System] Inicjowanie zamknięcia systemu operacyjnego (sudo shutdown now)...")
+            subprocess.Popen(['sudo', 'shutdown', 'now'])
 
 # Funkcje pomocnicze
 def setup_ctrl_x_listener(on_ctrl_x):
@@ -158,7 +225,8 @@ def setup_ctrl_x_listener(on_ctrl_x):
     def on_stdin_readable():
         try:
             data = os.read(fd, 1024)
-            if b'\x18' in data or b'\x03' in data:  # Ctrl+X (\x18) lub Ctrl+C (\x03)
+            # Obsługa Ctrl+X (\x18), Ctrl+C (\x03), 'x', 'X', Esc (\x1b), 'q', 'Q'
+            if any(b in data for b in (b'\x18', b'\x03', b'x', b'X', b'\x1b', b'q', b'Q')):
                 on_ctrl_x()
         except Exception:
             pass

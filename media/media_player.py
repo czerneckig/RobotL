@@ -23,10 +23,13 @@ class MediaPlayer:
         self.image_links = {
             "apple": "https://upload.wikimedia.org/wikipedia/commons/1/15/Red_Apple.jpg",
             "cat": "https://upload.wikimedia.org/wikipedia/commons/4/4d/Cat_November_2010-1a.jpg",
+            "car": "https://upload.wikimedia.org/wikipedia/commons/2/25/2015_Mazda_MX-5_ND_2.0_SE-L_Nav_Front.jpg",
+            "auto": "https://upload.wikimedia.org/wikipedia/commons/2/25/2015_Mazda_MX-5_ND_2.0_SE-L_Nav_Front.jpg",
+            "vehicle": "https://upload.wikimedia.org/wikipedia/commons/2/25/2015_Mazda_MX-5_ND_2.0_SE-L_Nav_Front.jpg",
             "blue_color": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Solid_blue.png",
             "sun": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Sun_symbol.svg",
-            "fireman": "https://www.istockphoto.com/photos/fireman-on-white",
-            "firefighter": "https://www.istockphoto.com/photos/fireman-on-white",
+            "fireman": "https://upload.wikimedia.org/wikipedia/commons/1/16/Firefighter_at_work.jpg",
+            "firefighter": "https://upload.wikimedia.org/wikipedia/commons/1/16/Firefighter_at_work.jpg",
             "default_image": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Placeholder_view_vector.svg"
         }
 

@@ -16,7 +16,8 @@ try:
 except ImportError:
     HAS_GPIO = False
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
+import numpy as np
 
 # Ścieżka do chipa GPIO na Raspberry Pi 4 (BCM2711)
 GPIO_CHIP = "/dev/gpiochip0"
@@ -214,16 +215,12 @@ class GC9A01Display:
     @staticmethod
     def _rgb888_to_rgb565(img):
         """Konwersja PIL RGB → RGB565 big-endian (format natywny GC9A01)."""
-        pixels = img.tobytes()
-        buf = bytearray(240 * 240 * 2)
-        j = 0
-        for i in range(0, len(pixels), 3):
-            r, g, b = pixels[i], pixels[i + 1], pixels[i + 2]
-            color = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
-            buf[j] = color >> 8
-            buf[j + 1] = color & 0xFF
-            j += 2
-        return bytes(buf)
+        arr = np.frombuffer(img.tobytes(), dtype=np.uint8).reshape(-1, 3)
+        r = (arr[:, 0].astype(np.uint16) & 0xF8) << 8
+        g = (arr[:, 1].astype(np.uint16) & 0xFC) << 3
+        b = arr[:, 2].astype(np.uint16) >> 3
+        color = r | g | b
+        return color.astype('>u2').tobytes()
 
     def close(self):
         if self.spi:
@@ -280,11 +277,86 @@ class EyesController(threading.Thread):
 
     @staticmethod
     def _generate_eye_image():
-        """Rysowanie oka: białko → niebieska tęczówka → źrenica → odblask."""
-        img = Image.new('RGB', (240, 240), color='black')
+        """Rysowanie oka robota zgodnego z wyglądem w robot.jpeg (styl anime/cute)."""
+        size = 240
+        scale = 4  # Supersampling dla antialiasingu
+        w, h = size * scale, size * scale
+        cx, cy = w // 2, h // 2
+
+        img = Image.new('RGBA', (w, h), (0, 0, 0, 255))
         draw = ImageDraw.Draw(img)
-        draw.ellipse((20, 20, 220, 220), fill=(255, 255, 255))     # Białko
-        draw.ellipse((60, 60, 180, 180), fill=(40, 100, 255))      # Tęczówka
-        draw.ellipse((80, 80, 160, 160), fill=(10, 10, 10))        # Źrenica
-        draw.ellipse((100, 90, 130, 120), fill=(255, 255, 255))    # Odblask
-        return img
+
+        # 1. Zewnętrzny biały pierścień (białko / obwódka oka)
+        r_outer = 102 * scale
+        r_inner = 70 * scale
+
+        # Ciemna krawędź zewnętrzna
+        draw.ellipse(
+            (cx - r_outer - 2 * scale, cy - r_outer - 2 * scale, cx + r_outer + 2 * scale, cy + r_outer + 2 * scale),
+            fill=(10, 14, 20, 255)
+        )
+        # Jasny biało-błękitny pierścień
+        draw.ellipse((cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer), fill=(235, 245, 253, 255))
+        # Ciemna krawędź wewnętrzna
+        draw.ellipse((cx - r_inner, cy - r_inner, cx + r_inner, cy + r_inner), fill=(10, 14, 20, 255))
+
+        # 2. Baza tęczówki/źrenicy (ciemny granat/grafit)
+        r_iris = 68 * scale
+        draw.ellipse((cx - r_iris, cy - r_iris, cx + r_iris, cy + r_iris), fill=(18, 24, 34, 255))
+
+        # 3. Dolny niebieski sierp odblasku (połysk w dolnej części tęczówki)
+        iris_layer = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+        i_draw = ImageDraw.Draw(iris_layer)
+
+        # Sierp
+        r_cres_out = 66 * scale
+        r_cres_in = 44 * scale
+        crescent_shape = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+        cs_draw = ImageDraw.Draw(crescent_shape)
+        cs_draw.ellipse(
+            (cx - r_cres_out, cy - r_cres_out + 3 * scale, cx + r_cres_out, cy + r_cres_out + 3 * scale),
+            fill=(65, 92, 122, 255)
+        )
+        cs_draw.ellipse(
+            (cx - r_cres_in, cy - r_cres_in - 5 * scale, cx + r_cres_in, cy + r_cres_in - 5 * scale),
+            fill=(0, 0, 0, 0)
+        )
+
+        # Miękkie przejście w górnej części sierpa
+        fade = Image.new('L', (w, h), 255)
+        f_draw = ImageDraw.Draw(fade)
+        f_draw.rectangle((0, 0, w, cy - 2 * scale), fill=0)
+        fade = fade.filter(ImageFilter.GaussianBlur(6 * scale))
+
+        iris_layer.paste(crescent_shape, (0, 0), mask=fade)
+
+        # Ciemniejszy środek źrenicy
+        i_draw.ellipse((cx - 44 * scale, cy - 48 * scale, cx + 44 * scale, cy + 40 * scale), fill=(14, 18, 26, 200))
+
+        # Maska całości tęczówki (żeby odblaski nie wychodziły poza r_iris)
+        iris_mask = Image.new('L', (w, h), 0)
+        im_draw = ImageDraw.Draw(iris_mask)
+        im_draw.ellipse((cx - r_iris, cy - r_iris, cx + r_iris, cy + r_iris), fill=255)
+
+        img.paste(iris_layer, (0, 0), mask=iris_mask)
+
+        # 4. Odblaski świetlne / bliki (białe kropki i koła)
+        highlights = [
+            # (dx, dy, radius)
+            (-26, -24, 21),   # Główny duży blik (góra-lewo)
+            (6, -34, 9),      # Średni blik (góra-prawo, stykający się z głównym)
+            (-6, 8, 6.5),     # Mały blik pod głównym
+            (36, -8, 5.5),    # Mały blik z prawej strony
+            (30, 32, 12.5),   # Średni blik (dół-prawo)
+            (18, 44, 4.5),    # Maleńki blik obok dolnego
+        ]
+
+        for hx, hy, hr in highlights:
+            x0 = cx + (hx - hr) * scale
+            y0 = cy + (hy - hr) * scale
+            x1 = cx + (hx + hr) * scale
+            y1 = cy + (hy + hr) * scale
+            draw.ellipse((x0, y0, x1, y1), fill=(255, 255, 255, 255))
+
+        res = img.resize((size, size), Image.Resampling.LANCZOS)
+        return res.convert('RGB')

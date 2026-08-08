@@ -74,6 +74,7 @@ from ai.tools import TOOLS
 from media.media_player import MediaPlayer
 from media.virtual_mouth import VirtualMouth
 from media.eyes_controller import EyesController
+from media.neck_controller import NeckController
 from processors.virtual_lip_sync import VirtualLipSyncProcessor
 
 class MediaCleanupProcessor(FrameProcessor):
@@ -188,7 +189,11 @@ async def main():
     virtual_mouth = VirtualMouth()
     virtual_mouth.start()
 
-    # 3. Odtwarzacz Wideo (przyjmuje wideo Youtube na ekran DSI przykrywając usta)
+    # 3. Start sprzętowy - Szyja (2x MG 996R na Grove 16-Ch PWM Driver / PCA9685)
+    neck = NeckController()
+    neck.start()
+
+    # 4. Odtwarzacz Wideo (przyjmuje wideo Youtube na ekran DSI przykrywając usta)
     media_player = MediaPlayer()
 
     try:
@@ -248,6 +253,7 @@ async def main():
         llm.register_function("show_image", create_image_handler(media_player))
         llm.register_function("hide_media", create_hide_media_handler(media_player))
         llm.register_function("system_control", create_system_control_handler())
+        llm.register_function("move_head", create_move_head_handler(neck))
 
         # 5. Kontekst konwersacji i agregatory
         context = LLMContext()
@@ -346,6 +352,8 @@ async def main():
             eyes.stop()
         if hasattr(virtual_mouth, 'stop'):
             virtual_mouth.stop()
+        if hasattr(neck, 'stop'):
+            neck.stop()
         if hasattr(media_player, '_stop_current'):
             media_player._stop_current()
         if shutdown_requested:
@@ -424,6 +432,22 @@ def create_system_control_handler():
         elif action == "shutdown_os":
             await params.result_callback({"status": "success", "message": "Robot is saying goodbye and shutting down OS now."})
             asyncio.create_task(delayed_shutdown(delay=4.0))
+    return handler
+
+def create_move_head_handler(neck_controller_instance):
+    async def handler(params):
+        direction = params.arguments.get("direction", "center")
+        amount = params.arguments.get("amount", None)
+
+        # Obsługa gestów (kiwnięcie / kręcenie)
+        if direction == "nod":
+            result = neck_controller_instance.nod()
+        elif direction == "shake":
+            result = neck_controller_instance.shake()
+        else:
+            result = neck_controller_instance.move_head(direction, amount)
+
+        await params.result_callback(result)
     return handler
 
 async def delayed_exit(code=0, delay=4.0):

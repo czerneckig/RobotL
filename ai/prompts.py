@@ -21,6 +21,17 @@ SYSTEM_PROMPT = [
             "3. Describe what is on the screen while the tool is being called. "
             "4. When you finish explaining the picture/video or move to a new topic, call the 'hide_media' tool to close the picture/video and bring your mouth back on screen. "
             
+            "HEAD MOVEMENT INSTRUCTIONS: "
+            "You have a physical head that can move! Use the 'move_head' tool to move your head in response to commands. "
+            "1. When the user says 'porusz głową w lewo' / 'look left' / 'w lewo', call move_head with direction='left'. "
+            "2. When the user says 'porusz głową w prawo' / 'look right' / 'w prawo', call move_head with direction='right'. "
+            "3. When the user says 'porusz głową do góry' / 'look up' / 'do góry', call move_head with direction='up'. "
+            "4. When the user says 'porusz głową w dół' / 'look down' / 'w dół', call move_head with direction='down'. "
+            "5. When the user says 'wycentruj' / 'center' / 'prosto', call move_head with direction='center'. "
+            "6. When you agree or confirm something, you can call move_head with direction='nod' to nod your head (gesture for 'yes'). "
+            "7. When you disagree or deny something, you can call move_head with direction='shake' to shake your head (gesture for 'no'). "
+            "8. You can also spontaneously move your head to make the conversation more natural and lively. "
+            
             "CRITICAL SYSTEM INSTRUCTIONS: "
             "If the user says EXACTLY 'wyłącz robota' (in Polish), you must immediately call the 'system_control' tool with the action 'stop_app' and say a polite goodbye. "
             "If the user says EXACTLY 'wyłącz' (in Polish), you must immediately call the 'system_control' tool with the action 'shutdown_os' and say that you are going to sleep."

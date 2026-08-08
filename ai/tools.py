@@ -58,6 +58,25 @@ TOOLS = [
                     },
                     "required": ["action"]
                 }
+            },
+            {
+                "name": "move_head",
+                "description": "Porusza głową robota w podanym kierunku. Użyj tego narzędzia, gdy użytkownik prosi o ruszenie głową, skinienie, spojrzenie w jakimś kierunku, lub kręcenie głową. Rozpoznawaj komendy w języku polskim i angielskim.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "direction": {
+                            "type": "string",
+                            "enum": ["left", "right", "up", "down", "center", "nod", "shake"],
+                            "description": "Kierunek ruchu głowy: 'left' (lewo), 'right' (prawo), 'up' (góra), 'down' (dół), 'center' (wycentruj), 'nod' (kiwnięcie tak), 'shake' (kręcenie nie)."
+                        },
+                        "amount": {
+                            "type": "integer",
+                            "description": "Opcjonalny kąt przesunięcia w stopniach (domyślnie 25°). Użyj mniejszej wartości (10-15) dla delikatnego ruchu, większej (30-45) dla wyraźnego."
+                        }
+                    },
+                    "required": ["direction"]
+                }
             }
         ]
     }

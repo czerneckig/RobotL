@@ -5,3 +5,4 @@ yt-dlp
 spidev
 Pillow
 gpiod
+adafruit-circuitpython-servokit

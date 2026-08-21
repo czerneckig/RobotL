@@ -33,11 +33,13 @@ class VirtualLipSyncProcessor(FrameProcessor):
                     target = min(rms_volume / self.max_volume, 1.0)
                     # Wygładzanie wykładnicze (brak skokowych ruchów ust)
                     self._current_openness = (self._current_openness * self.smoothing) + (target * (1.0 - self.smoothing))
-                    self.mouth.mouth_openness = self._current_openness
+                    if self.mouth:
+                        self.mouth.mouth_openness = self._current_openness
             except Exception as e:
                 print(f"[LipSync] Błąd przetwarzania audio: {e}")
         elif isinstance(frame, (InterruptionFrame, UserStartedSpeakingFrame, VADUserStartedSpeakingFrame, BotStoppedSpeakingFrame, EndFrame)):
             self._current_openness = 0.0
-            self.mouth.mouth_openness = 0.0
+            if self.mouth:
+                self.mouth.mouth_openness = 0.0
 
         await self.push_frame(frame, direction)

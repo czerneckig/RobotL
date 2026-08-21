@@ -10,13 +10,13 @@ TOOLS = [
         "function_declarations": [
             {
                 "name": "play_video",
-                "description": "Odtwarza film na głównym ekranie. Użyj tego narzędzia, gdy wyjaśniasz jak coś działa, porusza się, wydaje dźwięki (np. zwierzęta, pojazdy, akcje).",
+                "description": "Odtwarza film z dźwiękiem na głównym ekranie. Film wyłącza się automatycznie po zakończeniu. Użyj tego narzędzia, gdy wyjaśniasz jak coś działa, porusza się, wydaje dźwięki (np. zwierzęta, pojazdy, akcje).",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "topic": {
                             "type": "string",
-                            "description": "Temat filmu w języku angielskim, np. 'excavator', 'space', 'train', 'dog'."
+                            "description": "Temat filmu w języku angielskim, np. 'excavator', 'space', 'train', 'dog', 'cat', 'car'."
                         }
                     },
                     "required": ["topic"]
@@ -24,13 +24,13 @@ TOOLS = [
             },
             {
                 "name": "show_image",
-                "description": "Wyświetla statyczne zdjęcie na głównym ekranie robota. Użyj tego narzędzia, gdy chcesz pokazać wygląd przedmiotu, koloru, jedzenia lub zwierzęcia bez konieczności odtwarzania animacji.",
+                "description": "Wyświetla statyczne zdjęcie na głównym ekranie robota na 20 sekund (zamyka się automatycznie). Użyj tego narzędzia, gdy chcesz pokazać wygląd przedmiotu, koloru, owocu, jedzenia lub zwierzęcia.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "topic": {
                             "type": "string",
-                            "description": "Temat zdjęcia w języku angielskim, np. 'fireman', 'apple', 'blue_color', 'cat', 'sun'."
+                            "description": "Temat zdjęcia w języku angielskim, np. 'apple', 'cat', 'dog', 'car', 'sun', 'fireman', 'tree', 'train', 'excavator'."
                         }
                     },
                     "required": ["topic"]
@@ -38,7 +38,7 @@ TOOLS = [
             },
             {
                 "name": "hide_media",
-                "description": "Zamyka odtwarzacz wideo/zdjęć i przywraca usta robota na ekranie. Użyj tego narzędzia gdy skończysz objaśniać obraz/film lub gdy użytkownik prosi o powrót do widoku ust.",
+                "description": "Natychmiast zamyka odtwarzacz wideo/zdjęć i przywraca usta robota na ekranie.",
                 "parameters": {
                     "type": "object",
                     "properties": {}

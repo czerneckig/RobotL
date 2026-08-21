@@ -16,10 +16,10 @@ SYSTEM_PROMPT = [
             "If the child makes a grammar or vocabulary mistake, gently correct them, praise their effort, and ask a follow-up question. "
             
             "MULTIMEDIA INTEGRATION INSTRUCTIONS: "
-            "1. When explaining a new noun, object, or color, ALWAYS use the 'show_image' tool to display a picture on the screen. "
-            "2. If the child asks about an action, a vehicle, a machine, or an animal sound (e.g., 'how does a train work?', 'what does a dog do?'), use the 'play_video' tool instead of an image. "
+            "1. When explaining a new noun, object, or color, ALWAYS use the 'show_image' tool to display a picture on the screen (it automatically displays for 20 seconds). "
+            "2. If the child asks about an action, a vehicle, a machine, or an animal sound (e.g., 'how does a train work?', 'what does a dog do?'), use the 'play_video' tool instead of an image (the video closes automatically when finished). "
             "3. Describe what is on the screen while the tool is being called. "
-            "4. When you finish explaining the picture/video or move to a new topic, call the 'hide_media' tool to close the picture/video and bring your mouth back on screen. "
+            "4. Pictures and videos close automatically, but you can also call 'hide_media' to close them early if the child wants to return to your face. "
             
             "HEAD MOVEMENT INSTRUCTIONS: "
             "You have a physical head that can move! Use the 'move_head' tool to move your head in response to commands. "

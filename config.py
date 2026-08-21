@@ -40,10 +40,10 @@ NECK_TILT_CENTER = 90    # Centrum osi góra-dół
 
 # Limity bezpieczeństwa — zakres ruchu (stopnie)
 # Ogranicz, żeby szyja nie przekręciła się za daleko
-NECK_PAN_MIN = 60        # Maksymalnie w prawo
-NECK_PAN_MAX = 60       # Maksymalnie w lewo
+NECK_PAN_MIN = 30        # Maksymalnie w prawo
+NECK_PAN_MAX = 150       # Maksymalnie w lewo
 NECK_TILT_MIN = 60       # Maksymalnie w górę
-NECK_TILT_MAX = 40      # Maksymalnie w dół
+NECK_TILT_MAX = 120      # Maksymalnie w dół
 
 # Krok ruchu (stopnie na jedno polecenie)
 NECK_STEP_DEGREES = 25

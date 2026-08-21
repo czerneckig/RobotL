@@ -10,6 +10,20 @@ if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
     os.environ.setdefault("SDL_VIDEODRIVER", "kmsdrm")
 else:
     os.environ.setdefault("DISPLAY", ":0")
+
+import ctypes
+# Trwała globalna referencja do handlera błędów ALSA zapobiega usunięciu obiektu
+# przez Garbage Collector, co powodowało Segmentation Fault (SIGSEGV) przy kolejnych inicjalizacjach PyAudio.
+try:
+    _ALSA_ERROR_HANDLER_FUNC = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p)
+    def _py_alsa_error_handler(filename, line, function, err, fmt):
+        pass
+    _c_alsa_error_handler = _ALSA_ERROR_HANDLER_FUNC(_py_alsa_error_handler)
+    _asound = ctypes.cdll.LoadLibrary("libasound.so.2")
+    _asound.snd_lib_error_set_handler(_c_alsa_error_handler)
+except Exception:
+    pass
+
 import config
 
 from pipecat.pipeline.pipeline import Pipeline
@@ -193,8 +207,8 @@ async def main():
     neck = NeckController()
     neck.start()
 
-    # 4. Odtwarzacz Wideo (przyjmuje wideo Youtube na ekran DSI przykrywając usta)
-    media_player = MediaPlayer()
+    # 4. Odtwarzacz Wideo/Obrazów (zsynchronizowany z ekranem ust DSI)
+    media_player = MediaPlayer(virtual_mouth_instance=virtual_mouth)
 
     try:
         # Wykrywanie urządzeń ReSpeaker Lite
@@ -202,12 +216,12 @@ async def main():
         print(f"[System] Urządzenia audio ReSpeaker Lite: Wejście (mikrofon) index={in_idx}, Wyjście (głośnik) index={out_idx}")
 
         # 4. Usługi Pipecat AI - Urządzenie audio ReSpeaker Lite
-        # WAŻNE: Nie wymuszamy sample rate — pipecat automatycznie negocjuje
-        # z Gemini Live (24kHz). Wymuszenie 16kHz powoduje brak dźwięku!
+        # audio_out_10ms_chunks=10 (100ms bufor) zapobiega zacinaniu się mowy robota (eliminacja underruns/jitter)
         transport = LocalAudioTransport(
             params=LocalAudioTransportParams(
                 audio_in_enabled=True,
                 audio_out_enabled=True,
+                audio_out_10ms_chunks=10,
                 input_device_index=in_idx,
                 output_device_index=out_idx,
             )
@@ -354,8 +368,8 @@ async def main():
             virtual_mouth.stop()
         if hasattr(neck, 'stop'):
             neck.stop()
-        if hasattr(media_player, '_stop_current'):
-            media_player._stop_current()
+        if hasattr(media_player, 'stop'):
+            media_player.stop()
         if shutdown_requested:
             print("[System] Inicjowanie zamknięcia systemu operacyjnego (sudo shutdown now)...")
             subprocess.Popen(['sudo', 'shutdown', 'now'])
@@ -381,6 +395,9 @@ def setup_ctrl_x_listener(on_ctrl_x):
     def on_stdin_readable():
         try:
             data = os.read(fd, 1024)
+            if not data:
+                loop.remove_reader(fd)
+                return
             # Obsługa Ctrl+X (\x18), Ctrl+C (\x03), 'x', 'X', Esc (\x1b), 'q', 'Q'
             if any(b in data for b in (b'\x18', b'\x03', b'x', b'X', b'\x1b', b'q', b'Q')):
                 on_ctrl_x()

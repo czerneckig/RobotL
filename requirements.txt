@@ -1,4 +1,6 @@
-pipecat-ai[google,local,silero]
+pipecat-ai[google,local,silero,whisper,piper]
+faster-whisper
+piper-tts
 pygame
 python-dotenv
 yt-dlp

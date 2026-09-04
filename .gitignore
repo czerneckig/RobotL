@@ -18,4 +18,6 @@ venv/
 
 # OS
 .DS_Store
-Thumbs.db
+# Rust
+target/
+brain_rust/target/

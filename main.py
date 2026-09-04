@@ -46,14 +46,28 @@ def main():
     parser.add_argument("--no-mouth", action="store_true", help="Wyłącz ekran ust Pygame")
     parser.add_argument("--no-neck", action="store_true", help="Wyłącz serwomechanizmy szyi")
     parser.add_argument("--no-media", action="store_true", help="Wyłącz odtwarzacz wideo mpv")
+    parser.add_argument("--legacy-brain", action="store_true", help="Użyj starego mózgu w Pythonie (Pipecat)")
+    parser.add_argument("--rust-body", action="store_true", help="Użyj modułu Body w Rust")
     args = parser.parse_args()
 
     python_bin = sys.executable
 
+    # Detekcja skompilowanej binarki Rust Brain
+    rust_brain_candidates = [
+        os.path.join(os.path.dirname(__file__), "brain_rust", "target", "release", "robotl-brain"),
+        os.path.join(os.path.dirname(__file__), "brain_rust", "target", "debug", "robotl-brain"),
+    ]
+    rust_bin = next((p for p in rust_brain_candidates if os.path.exists(p)), None)
+
+    brain_cmd = [python_bin, "brain.py"]
+    if not args.legacy_brain and rust_bin:
+        brain_cmd = [rust_bin, "--brain-only"]
+        print(f"[Launcher] Wykryto zoptymalizowany moduł Rust Brain: {rust_bin}", flush=True)
+
     # 1. Tryb tylko Brain
     if args.brain_only:
-        print("[Launcher] Uruchamianie tylko modułu BRAIN...", flush=True)
-        proc = subprocess.Popen([python_bin, "brain.py"])
+        print(f"[Launcher] Uruchamianie tylko modułu BRAIN ({'Rust' if brain_cmd[0] != python_bin else 'Python'})...", flush=True)
+        proc = subprocess.Popen(brain_cmd)
         try:
             proc.wait()
         except KeyboardInterrupt:
@@ -115,8 +129,8 @@ def main():
             print("[Launcher] ⚠️ Ostrzeżenie: Przekroczono limit czasu oczekiwania na IPC Body. Kontynuuję start Brain...", flush=True)
 
         # Krok 3: Uruchomienie procesu Brain
-        print("[Launcher] 2/2 Uruchamianie procesu BRAIN...", flush=True)
-        brain_proc = subprocess.Popen([python_bin, "brain.py"])
+        print(f"[Launcher] 2/2 Uruchamianie procesu BRAIN ({'Rust' if brain_cmd[0] != python_bin else 'Python'})...", flush=True)
+        brain_proc = subprocess.Popen(brain_cmd)
 
         # Krok 4: Nadzorowanie procesów
         while True:

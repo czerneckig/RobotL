@@ -26,6 +26,7 @@ from brain.processors import MediaCleanupProcessor, VirtualLipSyncProcessor
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.processors.audio.vad_processor import VADProcessor
 from pipecat.services.whisper.stt import WhisperSTTService
 from pipecat.services.google.llm import GoogleLLMService
 from pipecat.services.piper.tts import PiperTTSService
@@ -88,13 +89,14 @@ class BrainService:
 
         # 4. Silero VAD — wykrywanie aktywności głosu
         print("[Brain] Ładowanie Silero VAD...", flush=True)
-        vad = SileroVADAnalyzer(
+        vad_analyzer = SileroVADAnalyzer(
             params=VADParams(
                 stop_secs=0.5,
                 start_secs=0.2,
                 confidence=0.6,
             )
         )
+        vad = VADProcessor(vad_analyzer=vad_analyzer)
 
         # 5. Lokalne STT — Whisper (Faster-Whisper INT8 na CPU)
         print(f"[Brain] Ładowanie lokalnego modelu Whisper STT ({config.STT_MODEL})...", flush=True)
